@@ -38,6 +38,10 @@ class Laser2D():
         [phi0,...,phi_n_beams])
     """
 
+    # Sensor pose as a flat array of floats (it is usually given as a (3,1)
+    # column vector, whose elements can't be used as scalars in NumPy >= 2.5)
+    pose = np.asarray(self.pose, dtype=float).flatten()
+
     # Useful variables
     n_beams = math.floor(self.FOV / self.resolution) + 1
     seg_distance = np.sqrt(pow(map[0,:-1]-map[0,1:],2)+pow(map[1,:-1]-map[1,1:],2))
@@ -47,15 +51,15 @@ class Laser2D():
     for i_beam in range(n_beams):
 
       # Get beam orientation and final position
-      phi = i_beam*self.resolution-(self.FOV/2) + self.pose[2]
+      phi = i_beam*self.resolution-(self.FOV/2) + pose[2]
 
       # Angle warp
       if phi > np.pi: phi -= 2*np.pi
       elif phi < -np.pi: phi += 2*np.pi
 
       # Compute beam endpoint (go through walls)
-      x_beam = self.pose[0] + self.max_distance*np.cos(phi)
-      y_beam = self.pose[1] + self.max_distance*np.sin(phi)      
+      x_beam = pose[0] + self.max_distance*np.cos(phi)
+      y_beam = pose[1] + self.max_distance*np.sin(phi)      
 
       d = self.max_distance # Sensor measurement, max_distance by default
 
@@ -63,8 +67,8 @@ class Laser2D():
       for i_line in range(map.shape[1]-1):
 
         # Compute intersection with line        
-        xdiff = (map[0,i_line] - map[0,i_line+1], self.pose[0] - x_beam)
-        ydiff = (map[1,i_line] - map[1,i_line+1], self.pose[1] - y_beam)
+        xdiff = (map[0,i_line] - map[0,i_line+1], pose[0] - x_beam)
+        ydiff = (map[1,i_line] - map[1,i_line+1], pose[1] - y_beam)
         
         # Auxiliary function for computing the determinant
         def det(a, b):
@@ -74,16 +78,16 @@ class Laser2D():
         if div == 0: # lines do not intersect
           continue
         
-        de = (det(map[:,i_line],map[:,i_line+1]), det(self.pose[:-1],[x_beam, y_beam]) )
+        de = (det(map[:,i_line],map[:,i_line+1]), det(pose[:-1],[x_beam, y_beam]) )
         x = det(de, xdiff) / div
         y = det(de, ydiff) / div
 
-        d_to_intersect = np.sqrt(pow(self.pose[0]-x,2)+pow(self.pose[1]-y,2))
+        d_to_intersect = np.sqrt(pow(pose[0]-x,2)+pow(pose[1]-y,2))
 
         # Check pertenence to segment (the intersection between two lines
         # could happend out of the segment)
-        d1 = np.sqrt(pow(map[0,i_line]-x,2)+pow(map[1,i_line]-y,2))[0]
-        d2 = np.sqrt(pow(map[0,i_line+1]-x,2)+pow(map[1,i_line+1]-y,2))[0]
+        d1 = np.sqrt(pow(map[0,i_line]-x,2)+pow(map[1,i_line]-y,2))
+        d2 = np.sqrt(pow(map[0,i_line+1]-x,2)+pow(map[1,i_line+1]-y,2))
         th_for_corners = 0.05
 
         if (d1 < seg_distance[i_line]+th_for_corners and 
@@ -91,7 +95,7 @@ class Laser2D():
         
           # Check direction (the intersection could happend in the opposite
           # direction of the beam!)
-          phi_m = math.atan2(0-(x-self.pose[0]),(y-self.pose[1])-0)+90*np.pi/180
+          phi_m = math.atan2(0-(x-pose[0]),(y-pose[1])-0)+90*np.pi/180
           
           # Angle warp
           if phi_m > np.pi: phi_m -= 2*np.pi
