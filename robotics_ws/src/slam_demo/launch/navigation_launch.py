@@ -1,6 +1,10 @@
 import os
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, SetLaunchConfiguration, IncludeLaunchDescription, SetEnvironmentVariable, OpaqueFunction, GroupAction
+from launch.actions import DeclareLaunchArgument, SetLaunchConfiguration, IncludeLaunchDescription, SetEnvironmentVariable, OpaqueFunction, GroupAction, EmitEvent, RegisterEventHandler, LogInfo
+from launch.events import matches_action
+from launch_ros.events.lifecycle import ChangeState
+from launch_ros.event_handlers import OnStateTransition
+from lifecycle_msgs.msg import Transition
 from launch.launch_description_sources import FrontendLaunchDescriptionSource, PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node, LifecycleNode
@@ -26,31 +30,40 @@ def launch_setup(context, *args, **kwargs):
             package_name="slam_demo", file_name=LaunchConfiguration("params_file").perform(context))
     )
 
-    # To create the map, return this instead of the navigation_nodes list
-    slam = [
-        Node(
-            namespace='',
-            parameters=[configured_params],
-            package='slam_toolbox',
-            executable='async_slam_toolbox_node',
-            name='slam_toolbox',
-            prefix="xterm -hold -e",
-        ),
-        # LIFECYCLE MANAGER (uncomment for jazzy)
-        # Node(
-        #     package="nav2_lifecycle_manager",
-        #     executable="lifecycle_manager",
-        #     name="lifecycle_manager_navigation",
-        #     parameters=[
-        #             {"autostart": True},
-        #             {
-        #                 "node_names": [
-        #                     "slam_toolbox",
-        #                 ]
-        #             },
-        #     ],
-        # ),
-    ]
+    # In ROS2 Jazzy, slam_toolbox is a lifecycle node: it starts "unconfigured"
+    # and does nothing until it is configured and activated, which we do below.
+    slam_toolbox_node = LifecycleNode(
+        namespace='',
+        parameters=[configured_params, {'use_lifecycle_manager': False}],
+        package='slam_toolbox',
+        executable='async_slam_toolbox_node',
+        name='slam_toolbox',
+        prefix="xterm -hold -e",
+    )
+
+    configure_event = EmitEvent(
+        event=ChangeState(
+            lifecycle_node_matcher=matches_action(slam_toolbox_node),
+            transition_id=Transition.TRANSITION_CONFIGURE,
+        )
+    )
+
+    activate_event = RegisterEventHandler(
+        OnStateTransition(
+            target_lifecycle_node=slam_toolbox_node,
+            start_state="configuring",
+            goal_state="inactive",
+            entities=[
+                LogInfo(msg="[slam_demo] Activating slam_toolbox."),
+                EmitEvent(event=ChangeState(
+                    lifecycle_node_matcher=matches_action(slam_toolbox_node),
+                    transition_id=Transition.TRANSITION_ACTIVATE,
+                )),
+            ],
+        )
+    )
+
+    slam = [slam_toolbox_node, configure_event, activate_event]
 
     nodes = []
     nodes.extend(slam)
